@@ -13,6 +13,8 @@ const blog = defineCollection({
       tags: z.array(z.string()).optional(),
       authors: z.array(z.string()).optional(),
       draft: z.boolean().optional(),
+      // Built and reachable by URL, but left out of every listing, tag page and the RSS feed.
+      unlisted: z.boolean().optional(),
     }),
 })
 
