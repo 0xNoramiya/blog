@@ -1,0 +1,139 @@
+---
+title: 'niteCTF 2026 - Gas Mirage'
+description: 'Steering a computed EVM jump with memory-expansion gas cost, then landing the post-call gas in a 16-wide window'
+date: 2026-12-14
+tags: ['writeup', 'blockchain', 'bytecode', 'reverse-engineering', 'ethereum', 'nitectf', '2026']
+authors: ['kudaliar']
+draft: false
+---
+
+## Challenge Description
+
+> The meter never lies...........Or does it?
+> A machine of 283 bytes.
+> Somewhere between input and execution lies a path that was never meant to be found by a mere mortal.
+> Find the offering it accepts: a single transaction, its calldata and its gas limit.
+> The machine must succeed, its inner voice must return, and its outer shell must reach STOP.
+>
+> Author: Phoenix
+
+The handout is 283 bytes of runtime bytecode plus a note: there is no live RPC, run it locally on the **Osaka** hardfork, and the flag shows up in the transaction receipt log once the outer frame reaches `STOP`.
+
+```text
+0x3330146100cb5736600818610038575f358060e01c9060c01c63ffffffff16816103ff16602002905a91525a900318611ce01861ffff16565b5f5ffd...
+```
+
+## Initial Analysis
+
+`cast da` splits the contract into two paths, chosen by `CALLER == ADDRESS`. A normal transaction takes the outer path. The contract then calls itself, and that call takes the inner path.
+
+### Outer frame
+
+```text
+00: CALLER ADDRESS EQ PUSH2 0x00cb JUMPI      ; self-call -> inner path
+07: CALLDATASIZE PUSH1 0x08 XOR PUSH2 0x0038 JUMPI   ; calldata must be exactly 8 bytes
+0f: PUSH0 CALLDATALOAD DUP1 PUSH1 0xe0 SHR    ; A = cd[0:4]
+15: SWAP1 PUSH1 0xc0 SHR PUSH4 0xffffffff AND ; B = cd[4:8]
+1f: DUP2 PUSH2 0x03ff AND PUSH1 0x20 MUL      ; off = (A & 0x3ff) * 32
+27: SWAP1 GAS SWAP2 MSTORE GAS SWAP1 SUB      ; d = gas burnt by SWAP2, MSTORE(off, B), GAS
+2e: XOR PUSH2 0x1ce0 XOR PUSH2 0xffff AND JUMP ; JUMP((d ^ A ^ 0x1ce0) & 0xffff)
+```
+
+The jump target is computed, and every `JUMPDEST` other than `0x48` leads to `REVERT`. So:
+
+```text
+(d ^ A ^ 0x1ce0) & 0xffff == 0x48
+```
+
+### Code at 0x48
+
+```text
+48: CALLDATACOPY(0, 0, 8)
+4e: CALL(gas=GAS, to=ADDRESS, value=0, in=mem[0:8], out=0)   ; must succeed
+5e: g3 = GAS
+    require(g3 > A >> 16)
+    require(g3 < (A >> 16) + 16)
+83: h1 = keccak256(uint256(A & 0xffff))
+    mem[0:32] = h1 ^ 0xf6670fd53daa83754e9d500ce3cba103c5214a8f6721486f38f9ea31ef445e63
+    mem[32]   = byte0(keccak256(h1)) ^ 0xcd
+    LOG0(mem[0:33]); STOP
+```
+
+### Inner frame
+
+```text
+cb: require(CALLER == ADDRESS)
+    require(((A ^ (A >> 8)) ^ (b7 * 0x010101)) & 0xffffff == B >> 8)   ; b7 = B & 0xff
+    loop b7 times
+    RETURN
+```
+
+## The Vulnerability
+
+The "meter" is the `GAS` opcode. Between the two `GAS` readings the contract runs `SWAP2` (3), `MSTORE` (3 + memory expansion) and `GAS` (2). Memory expansion cost depends on where `MSTORE` writes, and the write offset is controlled by `A & 0x3ff`. So calldata decides how much gas gets used, and the gas used decides the jump target.
+
+With `w = (A & 0x3ff) + 1` words of fresh memory, expansion costs `3w + w²/512`, which gives:
+
+```text
+L = A & 0xffff
+L = (8 + 3w + floor(w*w/512)) ^ 0x1ca8,   w = (L & 0x3ff) + 1
+```
+
+A brute force over all 65536 values has exactly one hit:
+
+```python
+for L in range(0x10000):
+    w = (L & 0x3ff) + 1
+    d = 8 + 3 * w + w * w // 512
+    if d ^ 0x1ca8 == L:
+        print(hex(L), w, d)   # 0xfe4 997 4940
+```
+
+The log only depends on `keccak256(A & 0xffff)`, so the flag is fixed once `L = 0x0fe4` is known. Everything else just has to keep the transaction from reverting.
+
+## Exploitation
+
+### Picking the rest of the calldata
+
+`A >> 16` and the loop count `b7` are free. I took `A = 0x10000fe4` and `b7 = 0x2a`. The inner check then forces the middle three bytes of `B`:
+
+```python
+A, b7 = 0x10000fe4, 0x2a
+B3 = ((A ^ (A >> 8)) ^ (b7 * 0x010101)) & 0xffffff   # 0x3a25c1
+calldata = f"0x{A:08x}{B3:06x}{b7:02x}"               # 0x10000fe43a25c12a
+```
+
+### Landing the gas window
+
+After the self-call, the remaining gas must satisfy `0x1000 < g3 < 0x1010`. The inner call returns its unused gas, so `g3` goes up by exactly one for each extra unit of gas limit. Sweeping the limit with `cast call` on an Osaka anvil finds the window:
+
+```bash
+anvil --hardfork osaka --port 8547 &
+cast rpc --rpc-url $RPC anvil_setCode $T $CODE
+for gl in $(seq 30000 40000); do
+  cast call --rpc-url $RPC $T 0x10000fe43a25c12a --gas-limit $gl >/dev/null 2>&1 && { echo $gl; break; }
+done
+# 32284
+```
+
+Gas limits from 32284 to 32298 all work. Sending the real transaction:
+
+```bash
+cast send --rpc-url $RPC --private-key $PK $T 0x10000fe43a25c12a --gas-limit 32284
+```
+
+```text
+[7948] c0DE::10000fe4(3a25c12a)
+  ├─ [1858] c0DE::10000fe4(3a25c12a)
+  │   └─ ← [Return]
+  ├─ data: 0x6e6974657b6230756c33766172645f30665f6272306b336e5f307063306465357d
+  └─ ← [Stop]
+```
+
+The inner frame returns, the outer frame stops, and the 33-byte `LOG0` decodes to ASCII.
+
+## Flag
+
+```text
+nite{b0ul3vard_0f_br0k3n_0pc0de5}
+```
