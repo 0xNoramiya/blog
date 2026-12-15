@@ -1,0 +1,139 @@
+---
+title: 'HydraDB Prove It Hackathon 2026 - TrialProof'
+description: 'Checking clinical-trial claims against the exact source rows with a SelfGraph → HydraDB graph, benchmarked head to head against vector RAG on NLI4CT'
+date: 2026-12-15
+tags: ['project', 'hackathon', 'knowledge-graph', 'rag', 'llm', 'hydradb', '2026']
+authors: ['kudaliar']
+draft: false
+---
+
+import Callout from '@/components/Callout.astro'
+
+<video
+  controls
+  playsInline
+  preload="metadata"
+  poster="/videos/trialproof-launch-poster.jpg"
+  style={{ width: '100%', borderRadius: '12px', margin: '0.5rem 0 1.5rem' }}
+>
+  <source src="/videos/trialproof-launch.mp4" type="video/mp4" />
+</video>
+
+A trial report says one arm had "a 13.2% difference" in event-free survival. The citation tells you which record to open, but not whether that number belongs to that arm, that outcome and that time point. Checking that by hand is slow, and getting it wrong is how a bad number ends up in a slide deck.
+
+**TrialProof** checks the claim against the exact rows in the trial record and shows its work. I built it for the HydraDB **Prove It** hackathon, where the rules are strict: use HydraDB as the graph database, use SelfGraph to turn text into the graph, compare against vector RAG on a public benchmark with the **same text and the same LLM**, and make every number rerunnable with `make eval`.
+
+- **Tool:** [trialproof.vercel.app](https://trialproof.vercel.app)
+- **Code (MIT):** [github.com/0xNoramiya/trialproof](https://github.com/0xNoramiya/trialproof)
+- **Every run behind every number:** [benchmark/results.md](https://github.com/0xNoramiya/trialproof/blob/main/benchmark/results.md)
+
+![TrialProof landing page: Verify clinical claims at the source](./landing.png)
+
+## What it does
+
+You give it a claim and the trial sections it cites. It gives back a review:
+
+- a verdict (Supported, Contradicted or **Needs review**) in one plain sentence;
+- the estimates it relied on, each linked to its numbered source row;
+- the arithmetic, done outside the model;
+- the graph path from the claim to every cited row;
+- an evidence note you can copy or download for sign-off.
+
+Here is the 13.2% claim. The record actually reports 88% and 89% at five years, a one-point difference:
+
+![A TrialProof review: the 13.2% claim is contradicted by estimates of 88% and 89%](./review.png)
+
+The part I care most about is that it refuses to guess. If the verifier can't ground every clause of the claim in source rows, the review says **Needs review** and a person has to sign off. The benchmark still forces an answer so it can be scored, but the product doesn't pretend.
+
+## How it works
+
+![Pipeline: NLI4CT ZIP → SelfGraph → HydraDB → same 8 seeds → one verifier](./pipeline.svg)
+
+1. **Data.** The official [NLI4CT 2023](https://github.com/ai-systems/nli4ct) archive (SemEval-2023 Task 7: 999 breast-cancer trial records; 1,700 / 200 / 500 train / dev / test claims) is projected into public SQLite files. Answer keys are kept separately, where inference can't reach them.
+2. **Graph.** SelfGraph 0.3.0 runs a deterministic custom extractor inside `insert.text`, so ingestion makes no LLM calls. It writes typed facts into HydraDB 0.5.0: trial section → `HAS_GROUP` → arm → `REPORTS` → observation → `MEASURES` / `ABOUT` → outcome or adverse event → `AT_TIME` → time frame. Eligibility criteria become nodes that carry inclusion or exclusion polarity.
+3. **Four ways to pick evidence**, all feeding the same verifier:
+   - **V**: dense vector RAG with MiniLM;
+   - **G**: graph traversal in HydraDB, starting from the same 8 seed rows as V;
+   - **F**: the whole cited section;
+   - **A**: an ablation with the same extracted facts but no edges.
+4. **One verifier.** Qwen3-1.7B (Q4_K_M GGUF) on llama.cpp b13171, at temperature 0 and seed 42, with a 2,048-token evidence budget. Every arm gets the same prompt and the same grounding checks.
+5. **Isolation and replay.** Each question runs inside a Bubblewrap sandbox that sees only the public split, the code, the models and the current index. Scores are recomputed from stored traces with `make replay`, and the replay matches byte for byte.
+
+![A stored graph path: trial section → Anastrozole arm → 89% observation → event-free survival → 5 years, with the cited source rows](./graph-paths-scrolled.png)
+
+## The numbers
+
+The settings were picked on the dev split only, using a 32-claim stratified sweep over chunk width (1 or 3 rows) and top-k (8 or 32). Then every arm was run on **all 200 dev claims**.
+
+![Accuracy on the full dev split: graph 104/200, dense RAG 96/200, full section 96/200, flat facts 96/200](./accuracy-dev.svg)
+
+| Dev split, 200 claims | Dense RAG | **Graph** | Full section | Flat facts |
+| --- | ---: | ---: | ---: | ---: |
+| Correct | 96 | **104** | 96 | 96 |
+| Evidence-row F1 | 0.511 | 0.541 | 0.508 | **0.561** |
+| Official NLI F1 | **0.556** | 0.442 | 0.548 | 0.480 |
+| Latency p50 / p95 | 3.6 / 6.6 s | 10.5 / 48.7 s | 2.3 / 3.8 s | 5.0 / 10.5 s |
+| API cost per question | $0 | $0 | $0 | $0 |
+
+<Callout variant="important" title="read this before the headline">
+  The graph gets 8 more claims right, which is +4.0 points. The paired 95% interval over 70 trial clusters runs from **−1.5 to +9.5**, so it **is not statistically significant**. The graph also scores lower on the official NLI F1, because it says "Entailment" less often, and it is about 3× slower at the median. I'm reporting it as a lead, not a win.
+</Callout>
+
+Where does the lead come from? Splitting by claim type:
+
+![Dev accuracy by claim slice: comparison claims +7, adverse events +4, results +3, eligibility +2, single trial +1, intervention −1](./by-slice.svg)
+
+The biggest gap is on **comparison claims**, which talk about two trials at once (33/60 vs 26/60), followed by **adverse events** (26/52 vs 22/52). That fits the design. A vector index returns text that sounds like the claim. The graph returns each number already attached to its arm and outcome, and it lines up the arms of two different trials. On plain single-trial claims there's essentially no difference.
+
+![The benchmark page of the tool: paired graph-vs-dense difference with its confidence interval](./benchmark.png)
+
+## One claim, two answers
+
+From the dev split, trial NCT01912612, adverse events:
+
+> "several cases of congestive heart failure in the primary trial occurred in cohort 1, but none in cohort 2"
+
+The gold label is **Contradiction**. The record shows one case out of 35 in cohort 1 and none out of 40 in cohort 2. One case isn't "several".
+
+- **Dense RAG** pulled the right two rows and answered **Entailment**. It read "1/35 vs 0/40" as "cases in cohort 1, none in cohort 2" and missed the quantity.
+- **Graph** answered **Contradiction**: "the data shows 1 case in cohort 1 and 0 in cohort 2." It cited five rows along this path:
+
+![Graph path for the congestive heart failure claim: Adverse Events 1 → 1/35 (2.86%) → congestive heart failure](./chf-graph.png)
+
+![Per-method comparison for the same claim: graph and flat facts say Contradiction, dense and full section say Entailment](./chf-compare.png)
+
+To be fair, the flat-facts ablation also got this one right. The structured facts, more than the edges themselves, are what fixed it here. Across all 200 claims, though, flat facts land at exactly 96, the same as dense RAG, while the graph with its edges reaches 104. And because one clause could only be partly grounded, the review layer still marks this claim **Needs review** instead of signing it off.
+
+## The official test split
+
+<Callout variant="note" title="in progress">
+  The configuration is frozen in `configs/frozen.json` (commit `77ddd57`), and the official 500-claim test split is running under `make eval` right now: 2,000 predictions (500 claims × 4 methods) on one rented GPU. The first batch stopped at 1,084 because the GPU's HTTPS proxy returned a single HTTP 520. It's kept unchanged, and the run continued with `make resume`. I haven't looked at any test label or partial score. I'll update this post with the test numbers once every prediction exists and the replay matches.
+</Callout>
+
+## What it cost
+
+- **API spend:** $0. The verifier is a local 1.7B model, and the budget cap is enforced at $0 anyway.
+- **GPU rental:** about $1.25 for the whole dev campaign on Runpod, and an estimated $3.50–4 for the test run. The GPU only speeds up the same llama.cpp build and weights. It changes no inference code, and the freeze hashes prove it.
+- **`make eval`:** needs no API keys. About 14 minutes to build the test graph and 16 minutes for the indexes, then roughly 4 hours of verifier calls on one GPU, or 12+ hours on CPU.
+
+## Rough edges with HydraDB and SelfGraph
+
+- Bulk `insert.text` on HydraDB is slow, about 1.2 sections per second even with no LLM calls. That matches the open issues [selfgraph#1406](https://github.com/hydra-db/selfgraph/issues/1406) and [#1508](https://github.com/hydra-db/selfgraph/issues/1508).
+- Under heavy load I once got a `StoreError` on a graph read after a long idle period. I added a single read-only retry. On a clean node SelfGraph reconnects fine after HydraDB's Bolt idle timeout, so I couldn't reproduce it well enough to file.
+- Offline runs need tiktoken's `cl100k_base` cached ahead of time, or chunking falls back to an estimate. SelfGraph logs this since [selfgraph#20](https://github.com/hydra-db/selfgraph/issues/20). I pin the file with a checksum.
+
+## Try it
+
+![Per-method comparison on the 13.2% claim](./compare.png)
+
+The hosted tool replays recorded runs, all 200 dev checks, and never invents a verdict. To run the real pipeline:
+
+```bash
+git clone https://github.com/0xNoramiya/trialproof && cd trialproof
+make setup && make data && make test && make doctor
+make demo                                 # the tool on localhost:4173
+make dev && make freeze && make eval      # the benchmark, end to end
+make replay RUN=<completed-child-run-id>  # recompute any number, no model calls
+```
+
+This is a research aid. It isn't for treatment decisions, and it shouldn't see patient data.

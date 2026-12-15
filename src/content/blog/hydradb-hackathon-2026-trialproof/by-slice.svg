@@ -1,0 +1,57 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 880 470' font-family='Inter,Helvetica,Arial,sans-serif'>
+<rect width='880' height='470' rx='18' fill='#f6f8f6'/>
+<text x='32' y='46' font-size='20' font-weight='700' fill='#0b2a24'>Where the graph helps (and where it does not)</text>
+<text x='32' y='72' font-size='14' fill='#5b6b66'>Dev accuracy by claim slice · dense vector RAG vs graph traversal</text>
+<rect x='560' y='34' width='14' height='14' rx='3' fill='#9aa5a1'/><text x='580' y='46' font-size='13' fill='#0b2a24'>Dense RAG</text>
+<rect x='670' y='34' width='14' height='14' rx='3' fill='#0b6b54'/><text x='690' y='46' font-size='13' fill='#0b2a24'>Graph</text>
+<line x1='230.0' y1='92' x2='230.0' y2='432' stroke='#dfe5e2' stroke-dasharray='3 4'/>
+<text x='230.0' y='452' font-size='12' fill='#5b6b66' text-anchor='middle'>0%</text>
+<line x1='420.0' y1='92' x2='420.0' y2='432' stroke='#dfe5e2' stroke-dasharray='3 4'/>
+<text x='420.0' y='452' font-size='12' fill='#5b6b66' text-anchor='middle'>25%</text>
+<line x1='610.0' y1='92' x2='610.0' y2='432' stroke='#dfe5e2' stroke-dasharray='3 4'/>
+<text x='610.0' y='452' font-size='12' fill='#5b6b66' text-anchor='middle'>50%</text>
+<line x1='800.0' y1='92' x2='800.0' y2='432' stroke='#dfe5e2' stroke-dasharray='3 4'/>
+<text x='800.0' y='452' font-size='12' fill='#5b6b66' text-anchor='middle'>75%</text>
+<text x='216' y='118' font-size='14' fill='#0b2a24' text-anchor='end' font-weight='600'>Comparison (2 trials)</text>
+<text x='216' y='136' font-size='12' fill='#5b6b66' text-anchor='end'>n = 60</text>
+<rect x='230' y='100' width='329.3333333333333' height='16' rx='4' fill='#9aa5a1'/>
+<text x='567.3333333333333' y='113' font-size='12' fill='#0b2a24'>26/60</text>
+<rect x='230' y='120' width='418.00000000000006' height='16' rx='4' fill='#0b6b54'/>
+<text x='656.0' y='133' font-size='12' fill='#0b2a24'>33/60</text>
+<text x='840' y='126' font-size='15' font-weight='700' fill='#0b6b54' text-anchor='end'>+7</text>
+<text x='216' y='174' font-size='14' fill='#0b2a24' text-anchor='end' font-weight='600'>Adverse events</text>
+<text x='216' y='192' font-size='12' fill='#5b6b66' text-anchor='end'>n = 52</text>
+<rect x='230' y='156' width='321.5384615384615' height='16' rx='4' fill='#9aa5a1'/>
+<text x='559.5384615384614' y='169' font-size='12' fill='#0b2a24'>22/52</text>
+<rect x='230' y='176' width='380.0' height='16' rx='4' fill='#0b6b54'/>
+<text x='618.0' y='189' font-size='12' fill='#0b2a24'>26/52</text>
+<text x='840' y='182' font-size='15' font-weight='700' fill='#0b6b54' text-anchor='end'>+4</text>
+<text x='216' y='230' font-size='14' fill='#0b2a24' text-anchor='end' font-weight='600'>Results</text>
+<text x='216' y='248' font-size='12' fill='#5b6b66' text-anchor='end'>n = 56</text>
+<rect x='230' y='212' width='380.0' height='16' rx='4' fill='#9aa5a1'/>
+<text x='618.0' y='225' font-size='12' fill='#0b2a24'>28/56</text>
+<rect x='230' y='232' width='420.7142857142857' height='16' rx='4' fill='#0b6b54'/>
+<text x='658.7142857142858' y='245' font-size='12' fill='#0b2a24'>31/56</text>
+<text x='840' y='238' font-size='15' font-weight='700' fill='#0b6b54' text-anchor='end'>+3</text>
+<text x='216' y='286' font-size='14' fill='#0b2a24' text-anchor='end' font-weight='600'>Eligibility</text>
+<text x='216' y='304' font-size='12' fill='#5b6b66' text-anchor='end'>n = 56</text>
+<rect x='230' y='268' width='380.0' height='16' rx='4' fill='#9aa5a1'/>
+<text x='618.0' y='281' font-size='12' fill='#0b2a24'>28/56</text>
+<rect x='230' y='288' width='407.14285714285717' height='16' rx='4' fill='#0b6b54'/>
+<text x='645.1428571428571' y='301' font-size='12' fill='#0b2a24'>30/56</text>
+<text x='840' y='294' font-size='15' font-weight='700' fill='#0b6b54' text-anchor='end'>+2</text>
+<text x='216' y='342' font-size='14' fill='#0b2a24' text-anchor='end' font-weight='600'>Single trial</text>
+<text x='216' y='360' font-size='12' fill='#5b6b66' text-anchor='end'>n = 140</text>
+<rect x='230' y='324' width='380.0' height='16' rx='4' fill='#9aa5a1'/>
+<text x='618.0' y='337' font-size='12' fill='#0b2a24'>70/140</text>
+<rect x='230' y='344' width='385.4285714285714' height='16' rx='4' fill='#0b6b54'/>
+<text x='623.4285714285713' y='357' font-size='12' fill='#0b2a24'>71/140</text>
+<text x='840' y='350' font-size='15' font-weight='700' fill='#0b6b54' text-anchor='end'>+1</text>
+<text x='216' y='398' font-size='14' fill='#0b2a24' text-anchor='end' font-weight='600'>Intervention</text>
+<text x='216' y='416' font-size='12' fill='#5b6b66' text-anchor='end'>n = 36</text>
+<rect x='230' y='380' width='380.0' height='16' rx='4' fill='#9aa5a1'/>
+<text x='618.0' y='393' font-size='12' fill='#0b2a24'>18/36</text>
+<rect x='230' y='400' width='358.8888888888889' height='16' rx='4' fill='#0b6b54'/>
+<text x='596.8888888888889' y='413' font-size='12' fill='#0b2a24'>17/36</text>
+<text x='840' y='406' font-size='15' font-weight='700' fill='#b4532a' text-anchor='end'>-1</text>
+</svg>
